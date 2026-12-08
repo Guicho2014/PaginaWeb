@@ -1,24 +1,29 @@
 <?php
+
+
 require_once BASE_PATH . '/includes/conexion.php';
 require_once BASE_PATH . '/includes/funciones.php';
 
 $mensaje = '';
 
-// ========================================
-// GUARDAR NUEVO DESPACHO
-// ========================================
+/* --- SECCIÓN: GUARDAR NUEVO DESPACHO --- */
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['guardar'])) {
+    // Se convierten y validan los datos de entrada
     $id_orden = intval($_POST['id_orden']);
     $id_cliente = intval($_POST['id_cliente']);
     $cantidad_despachada = floatval($_POST['cantidad_despachada']);
     $transportista = trim($_POST['transportista']);
     
+    // Se valida que los campos obligatorios estén completos
     if ($id_orden > 0 && $id_cliente > 0 && $cantidad_despachada > 0) {
+        // Se genera el folio automático con prefijo 'DES'
         $folio_despacho = generarFolio($conn, 'despachos', 'folio_despacho', 'DES');
         
         $sql = "INSERT INTO despachos (folio_despacho, id_orden, id_cliente, cantidad_despachada, transportista) 
                 VALUES (?, ?, ?, ?, ?)";
         $stmt = $conn->prepare($sql);
+        
+        // "siids" = string, integer, integer, double, string
         $stmt->bind_param("siids", $folio_despacho, $id_orden, $id_cliente, $cantidad_despachada, $transportista);
         
         if ($stmt->execute()) {
@@ -32,9 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['guardar'])) {
     }
 }
 
-// ========================================
-// ELIMINAR DESPACHO
-// ========================================
+/* --- SECCIÓN: ELIMINAR DESPACHO --- */
 if (isset($_GET['eliminar'])) {
     $id_eliminar = intval($_GET['eliminar']);
     
@@ -52,15 +55,10 @@ if (isset($_GET['eliminar'])) {
     }
 }
 
-// ========================================
-// LISTAR DESPACHOS
-// ========================================
+/* --- SECCIÓN: LISTAR DESPACHOS --- */
+// Se usa LEFT JOIN múltiples veces para mostrar datos legibles en la tabla
 $sql_lista = "SELECT 
-                d.id,
-                d.folio_despacho,
-                d.fecha_salida,
-                d.cantidad_despachada,
-                d.transportista,
+                d.id, d.folio_despacho, d.fecha_salida, d.cantidad_despachada, d.transportista,
                 po.folio_orden,
                 p.nombre as producto,
                 u.abreviatura as unidad,
@@ -73,6 +71,7 @@ $sql_lista = "SELECT
               ORDER BY d.fecha_salida DESC";
 $resultado = $conn->query($sql_lista);
 
+// Solo se muestran órdenes en estado 'En Proceso' o 'Completada' para despachar
 $ordenes = $conn->query("SELECT id, folio_orden FROM produccion_ordenes WHERE estado IN ('En Proceso', 'Completada') ORDER BY folio_orden DESC");
 $clientes = $conn->query("SELECT id, nombre_empresa FROM cat_clientes ORDER BY nombre_empresa");
 ?>
@@ -113,6 +112,7 @@ $clientes = $conn->query("SELECT id, nombre_empresa FROM cat_clientes ORDER BY n
             
             <div>
                 <label>Transportista:</label>
+                <!-- Campo opcional, puede quedar vacío -->
                 <input type="text" name="transportista" placeholder="Nombre del transportista o empresa">
             </div>
         </div>
@@ -146,6 +146,7 @@ $clientes = $conn->query("SELECT id, nombre_empresa FROM cat_clientes ORDER BY n
                         <td><?php echo htmlspecialchars($row['producto']); ?></td>
                         <td><?php echo number_format($row['cantidad_despachada'], 2); ?> <?php echo htmlspecialchars($row['unidad']); ?></td>
                         <td><?php echo htmlspecialchars($row['cliente']); ?></td>
+                        <!-- Se usa el operador null coalescing (??) para mostrar '-' si el transportista está vacío -->
                         <td><?php echo htmlspecialchars($row['transportista'] ?? '-'); ?></td>
                         <td>
                             <a href="panel.php?vista=funcionalidades/despacho&eliminar=<?php echo $row['id']; ?>" 

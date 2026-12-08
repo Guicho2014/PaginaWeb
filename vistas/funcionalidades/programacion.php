@@ -1,28 +1,34 @@
 <?php
+
+
 require_once BASE_PATH . '/includes/conexion.php';
 require_once BASE_PATH . '/includes/funciones.php';
 
 $mensaje = '';
 
-// ========================================
-// GUARDAR NUEVA ORDEN DE PRODUCCIÓN
-// ========================================
+/* --- SECCIÓN: GUARDAR NUEVA ORDEN DE PRODUCCIÓN --- */
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['guardar'])) {
+    // Se convierten y validan los datos de entrada
     $id_producto = intval($_POST['id_producto']);
     $cantidad_programada = floatval($_POST['cantidad_programada']);
     $fecha_inicio = trim($_POST['fecha_inicio']);
     $fecha_fin_estimada = trim($_POST['fecha_fin_estimada']);
     $estado = trim($_POST['estado']);
     
+    // Se valida que los campos obligatorios estén completos
     if ($id_producto > 0 && $cantidad_programada > 0 && !empty($fecha_inicio)) {
+        // Se genera el folio automático con prefijo 'OP'
         $folio_orden = generarFolio($conn, 'produccion_ordenes', 'folio_orden', 'OP');
         
         $sql = "INSERT INTO produccion_ordenes (folio_orden, id_producto, cantidad_programada, fecha_inicio, fecha_fin_estimada, estado) 
                 VALUES (?, ?, ?, ?, ?, ?)";
         $stmt = $conn->prepare($sql);
         
+        // Se convierte la fecha fin vacía a null para la base de datos
         $fecha_fin = !empty($fecha_fin_estimada) ? $fecha_fin_estimada : null;
-        $stmt->bind_param("sidiss", $folio_orden, $id_producto, $cantidad_programada, $fecha_inicio, $fecha_fin, $estado);
+        
+        // "sidiss" = string, integer, double, integer, string, string
+        $stmt->bind_param("sidsss", $folio_orden, $id_producto, $cantidad_programada, $fecha_inicio, $fecha_fin, $estado);
         
         if ($stmt->execute()) {
             $mensaje = "<div class='alert success'>Orden de producción registrada correctamente con folio: <strong>$folio_orden</strong></div>";
@@ -35,13 +41,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['guardar'])) {
     }
 }
 
-// ========================================
-// CAMBIAR ESTADO DE ORDEN
-// ========================================
+/* --- SECCIÓN: CAMBIAR ESTADO DE ORDEN --- */
+// Permite cambiar el estado de una orden directamente desde la tabla con un <select>
 if (isset($_GET['cambiar_estado']) && isset($_GET['nuevo_estado'])) {
     $id_orden = intval($_GET['cambiar_estado']);
     $nuevo_estado = trim($_GET['nuevo_estado']);
     
+    // Se valida contra una lista blanca de estados permitidos para prevenir inyección
     $estados_validos = ['Programada', 'En Proceso', 'Completada', 'Cancelada'];
     if (in_array($nuevo_estado, $estados_validos)) {
         $sql = "UPDATE produccion_ordenes SET estado = ? WHERE id = ?";
@@ -50,14 +56,13 @@ if (isset($_GET['cambiar_estado']) && isset($_GET['nuevo_estado'])) {
         $stmt->execute();
         $stmt->close();
         
+        // Se redirige para actualizar la vista
         header("Location: " . BASE_PATH . "/panel.php?vista=funcionalidades/programacion");
         exit();
     }
 }
 
-// ========================================
-// ELIMINAR ORDEN
-// ========================================
+/* --- SECCIÓN: ELIMINAR ORDEN --- */
 if (isset($_GET['eliminar'])) {
     $id_eliminar = intval($_GET['eliminar']);
     
@@ -71,6 +76,7 @@ if (isset($_GET['eliminar'])) {
         header("Location: " . BASE_PATH . "/panel.php?vista=funcionalidades/programacion");
         exit();
     } catch (mysqli_sql_exception $e) {
+        // Error 1451: la orden tiene asignaciones, controles de calidad o despachos asociados
         if ($e->getCode() == 1451) {
             $mensaje = "<div class='alert error'>No se puede eliminar: esta orden ya tiene registros asociados.</div>";
         } else {
@@ -79,16 +85,11 @@ if (isset($_GET['eliminar'])) {
     }
 }
 
-// ========================================
-// LISTAR ÓRDENES DE PRODUCCIÓN
-// ========================================
+/* --- SECCIÓN: LISTAR ÓRDENES DE PRODUCCIÓN --- */
+// Se usa LEFT JOIN para mostrar el nombre del producto y su unidad
 $sql_lista = "SELECT 
-                po.id,
-                po.folio_orden,
-                po.fecha_inicio,
-                po.fecha_fin_estimada,
-                po.cantidad_programada,
-                po.estado,
+                po.id, po.folio_orden, po.fecha_inicio, po.fecha_fin_estimada,
+                po.cantidad_programada, po.estado,
                 p.nombre as producto,
                 u.abreviatura as unidad
               FROM produccion_ordenes po
@@ -97,6 +98,7 @@ $sql_lista = "SELECT
               ORDER BY po.fecha_inicio DESC";
 $resultado = $conn->query($sql_lista);
 
+// Se consultan los productos para el select del formulario
 $productos = $conn->query("SELECT id, nombre FROM cat_productos ORDER BY nombre");
 ?>
 
@@ -126,11 +128,13 @@ $productos = $conn->query("SELECT id, nombre FROM cat_productos ORDER BY nombre"
             
             <div>
                 <label>Fecha de Inicio:</label>
+                <!-- Se establece automáticamente la fecha actual como valor por defecto -->
                 <input type="date" name="fecha_inicio" required value="<?php echo date('Y-m-d'); ?>">
             </div>
             
             <div>
                 <label>Fecha Fin Estimada:</label>
+                <!-- Campo opcional, puede quedar vacío -->
                 <input type="date" name="fecha_fin_estimada">
             </div>
             
@@ -168,9 +172,12 @@ $productos = $conn->query("SELECT id, nombre FROM cat_productos ORDER BY nombre"
                         <td><strong><?php echo htmlspecialchars($row['folio_orden']); ?></strong></td>
                         <td><?php echo htmlspecialchars($row['producto']); ?></td>
                         <td><?php echo number_format($row['cantidad_programada'], 2); ?> <?php echo htmlspecialchars($row['unidad']); ?></td>
+                        <!-- Se formatea la fecha solo si no está vacía -->
                         <td><?php echo !empty($row['fecha_inicio']) ? date('d/m/Y', strtotime($row['fecha_inicio'])) : '-'; ?></td>
                         <td><?php echo !empty($row['fecha_fin_estimada']) ? date('d/m/Y', strtotime($row['fecha_fin_estimada'])) : '-'; ?></td>
                         <td>
+                            <!-- Select que permite cambiar el estado directamente.
+                                 onchange dispara una redirección con el nuevo estado por GET -->
                             <select onchange="window.location.href='panel.php?vista=funcionalidades/programacion&cambiar_estado=<?php echo $row['id']; ?>&nuevo_estado='+this.value" style="padding: 5px;">
                                 <option value="Programada" <?php echo ($row['estado'] == 'Programada') ? 'selected' : ''; ?>>Programada</option>
                                 <option value="En Proceso" <?php echo ($row['estado'] == 'En Proceso') ? 'selected' : ''; ?>>En Proceso</option>

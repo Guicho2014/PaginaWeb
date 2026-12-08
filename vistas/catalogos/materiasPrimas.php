@@ -1,27 +1,36 @@
 <?php
+// Se incluye el archivo de conexión a la base de datos
 require_once BASE_PATH . '/includes/conexion.php';
 
+// Se inicializan las variables de control del formulario
 $mensaje = '';
 $modo_edicion = false;
+// Array con la estructura base de una materia prima (incluye el ID de la unidad de medida)
 $materia_editar = ['id' => '', 'nombre' => '', 'id_unidad' => ''];
 
-// ========================================
-// GUARDAR O ACTUALIZAR MATERIA PRIMA
-// ========================================
+// Se verifica si el formulario fue enviado por POST
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['guardar'])) {
+    // Se limpian los datos de entrada con trim()
     $nombre = trim($_POST['nombre']);
+    // Se convierte a entero para garantizar que sea un ID válido de unidad de medida
     $id_unidad = intval($_POST['id_unidad']);
+    // Se obtiene el ID del registro a editar, o 0 si es nuevo
     $id_editar = isset($_POST['id_editar']) ? intval($_POST['id_editar']) : 0;
     
+    // Se valida que el nombre no esté vacío y que la unidad sea válida (mayor a 0)
     if (!empty($nombre) && $id_unidad > 0) {
         if ($id_editar > 0) {
+            // Consulta de actualización con placeholders para prevenir inyección SQL
             $sql = "UPDATE cat_materias_primas SET nombre=?, id_unidad=? WHERE id=?";
             $stmt = $conn->prepare($sql);
+            // "sii" = string, integer, integer
             $stmt->bind_param("sii", $nombre, $id_unidad, $id_editar);
             $accion = "actualizada";
         } else {
+            // Consulta de inserción
             $sql = "INSERT INTO cat_materias_primas (nombre, id_unidad) VALUES (?, ?)";
             $stmt = $conn->prepare($sql);
+            // "si" = string, integer
             $stmt->bind_param("si", $nombre, $id_unidad);
             $accion = "agregada";
         }
@@ -35,9 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['guardar'])) {
     }
 }
 
-// ========================================
-// ELIMINAR MATERIA PRIMA
-// ========================================
+// Se verifica si se solicitó eliminar una materia prima
 if (isset($_GET['eliminar'])) {
     $id_eliminar = intval($_GET['eliminar']);
     
@@ -48,23 +55,24 @@ if (isset($_GET['eliminar'])) {
         $stmt->execute();
         $stmt->close();
         
+        // Se redirige para evitar reenvío del formulario al recargar la página
         header("Location: " . BASE_PATH . "/panel.php?vista=catalogos/materiasPrimas");
         exit();
     } catch (mysqli_sql_exception $e) {
+        // Error 1451: violación de llave foránea (la materia prima está en uso)
         if ($e->getCode() == 1451) {
-            $mensaje = "<div class='alert error'>No se puede eliminar: esta materia prima ya está en uso.</div>";
+            $mensaje = "<div class='alert error'>No se puede eliminar: esta materia prima ya está en uso en recepciones u otros módulos.</div>";
         } else {
             $mensaje = "<div class='alert error'>Error al eliminar.</div>";
         }
     }
 }
 
-// ========================================
-// CARGAR DATOS PARA EDITAR
-// ========================================
+// Se verifica si se solicitó editar una materia prima
 if (isset($_GET['editar'])) {
     $id_editar = intval($_GET['editar']);
     
+    // Se usa sentencia preparada para obtener los datos de forma segura
     $sql = "SELECT * FROM cat_materias_primas WHERE id = ?";
     $stmt = $conn->prepare($sql);
     $stmt->bind_param("i", $id_editar);
@@ -78,16 +86,14 @@ if (isset($_GET['editar'])) {
     $stmt->close();
 }
 
-// ========================================
-// LISTAR TODAS LAS MATERIAS PRIMAS
-// ========================================
-$sql_lista = "SELECT m.id, m.nombre, u.nombre as unidad, u.abreviatura 
-              FROM cat_materias_primas m 
-              LEFT JOIN cat_unidades_medida u ON m.id_unidad = u.id 
-              ORDER BY m.id DESC";
-$resultado = $conn->query($sql_lista);
+// Se consulta la lista de materias primas con su unidad de medida usando LEFT JOIN
+// LEFT JOIN asegura que se muestren todas las materias primas, incluso si no tienen unidad asignada
+$resultado = $conn->query("SELECT m.id, m.nombre, u.nombre as unidad, u.abreviatura 
+                           FROM cat_materias_primas m 
+                           LEFT JOIN cat_unidades_medida u ON m.id_unidad = u.id 
+                           ORDER BY m.id DESC");
 
-// Obtener unidades para el formulario
+// Se consultan todas las unidades de medida para llenar el <select> del formulario
 $unidades = $conn->query("SELECT id, nombre, abreviatura FROM cat_unidades_medida");
 ?>
 
@@ -99,6 +105,7 @@ $unidades = $conn->query("SELECT id, nombre, abreviatura FROM cat_unidades_medid
     <h3><?php echo $modo_edicion ? 'Editar Materia Prima' : 'Añadir Nueva Materia Prima'; ?></h3>
     
     <form method="POST" action="">
+        <!-- Campo oculto con el ID del registro a editar -->
         <input type="hidden" name="id_editar" value="<?php echo htmlspecialchars($materia_editar['id']); ?>">
         
         <div class="form-grid">
@@ -110,9 +117,10 @@ $unidades = $conn->query("SELECT id, nombre, abreviatura FROM cat_unidades_medid
                 <label>Unidad de Medida:</label>
                 <select name="id_unidad" required>
                     <option value="">Selecciona una unidad...</option>
+                    <!-- Se recorren todas las unidades para generar las opciones del select -->
                     <?php while($u = $unidades->fetch_assoc()): ?>
-                        <option value="<?php echo $u['id']; ?>" 
-                                <?php echo ($materia_editar['id_unidad'] == $u['id']) ? 'selected' : ''; ?>>
+                        <!-- Se marca como 'selected' la unidad actual si se está editando -->
+                        <option value="<?php echo $u['id']; ?>" <?php echo ($materia_editar['id_unidad'] == $u['id']) ? 'selected' : ''; ?>>
                             <?php echo htmlspecialchars($u['nombre'] . " (" . $u['abreviatura'] . ")"); ?>
                         </option>
                     <?php endwhile; ?>
@@ -146,18 +154,19 @@ $unidades = $conn->query("SELECT id, nombre, abreviatura FROM cat_unidades_medid
             <?php if ($resultado && $resultado->num_rows > 0): ?>
                 <?php while($row = $resultado->fetch_assoc()): ?>
                     <tr>
-                        <td><?php echo $row['id']; ?></td>
+                        <td><?php echo htmlspecialchars($row['id']); ?></td>
                         <td><?php echo htmlspecialchars($row['nombre']); ?></td>
+                        <!-- Se muestra el nombre y abreviatura de la unidad concatenados -->
                         <td><?php echo htmlspecialchars($row['unidad'] . " (" . $row['abreviatura'] . ")"); ?></td>
                         <td>
                             <a href="panel.php?vista=catalogos/materiasPrimas&editar=<?php echo $row['id']; ?>" class="btn-edit">Editar</a>
-                            <a href="panel.php?vista=catalogos/materiasPrimas&eliminar=<?php echo $row['id']; ?>" class="btn-delete" onclick="return confirm('¿Seguro que deseas eliminar este registro?');">Eliminar</a>
+                            <a href="panel.php?vista=catalogos/materiasPrimas&eliminar=<?php echo $row['id']; ?>" class="btn-delete" onclick="return confirm('¿Seguro que deseas eliminar esta materia prima?');">Eliminar</a>
                         </td>
                     </tr>
                 <?php endwhile; ?>
             <?php else: ?>
                 <tr>
-                    <td colspan="4" style="text-align: center;">No hay materias primas registradas.</td>
+                    <td colspan="4" style="text-align: center;">No se encontraron materiales.</td>
                 </tr>
             <?php endif; ?>
         </tbody>
